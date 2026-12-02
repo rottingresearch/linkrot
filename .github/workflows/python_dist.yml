@@ -11,9 +11,9 @@ jobs:
     name: linkrot
     runs-on: [ubuntu-latest]
     steps:
-    - uses: actions/checkout@master
+    - uses: actions/checkout@61b9e3751b92087fd0b06925ba6dd6314e06f089 # master
     - name: Set up Python 3.12
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@3542bca2639a428e1796aaa6a2ffef0c0f575566 # v3
       with:
         python-version: '3.12'
         
@@ -32,7 +32,7 @@ jobs:
         --outdir dist/
         .
     - name: Publish to PyPi
-      uses: pypa/gh-action-pypi-publish@release/v1
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
       with:
         user: __token__
         password: ${{ secrets.PYPI_API_TOKEN }}
