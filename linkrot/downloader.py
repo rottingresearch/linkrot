@@ -2,7 +2,6 @@
 from .colorprint import colorprint, OKGREEN, FAIL
 from .threadpool import ThreadPool
 from collections import defaultdict
-import ssl
 import os
 import re
 
@@ -14,14 +13,6 @@ unicode = str
 
 # global variable
 MAX_THREADS_DEFAULT = 7
-
-# Used to allow downloading files even if https certificate doesn't match
-if hasattr(ssl, "_create_unverified_context"):
-    ssl_unverified_context = ssl._create_unverified_context()
-else:
-    # Not existing in Python 2.6
-    ssl_unverified_context = ssl.SSLContext()
-
 
 def sanitize_url(url):
     """ Make sure this url works with urllib2 (ascii, http, etc) """
@@ -44,7 +35,7 @@ def get_status_code(url):
              Trident/5.0)",
         )
         request.get_method = lambda: "HEAD"
-        response = urlopen(request,timeout=10, context=ssl_unverified_context)
+        response = urlopen(request,timeout=10)
         # print response.info()
         return response.getcode()
     except HTTPError as e:
@@ -126,7 +117,7 @@ def download_urls(
                     "Mozilla/5.0 (compatible; "
                     "MSIE 9.0; Windows NT 6.1; Trident/5.0)",
                 )
-                response = urlopen(request,timeout=10, context=ssl_unverified_context)
+                response = urlopen(request,timeout=10)
                 status_code = response.getcode()
                 if status_code == 200:
                     f.write(urlopen(request,timeout=10).read())
