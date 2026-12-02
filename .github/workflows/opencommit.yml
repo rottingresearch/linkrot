@@ -7,7 +7,8 @@ jobs:
   opencommit:
     name: OpenCommit
     runs-on: ubuntu-latest
-    permissions: write-all
+    permissions:
+      contents: write
     steps:
       - name: Setup Node.js Environment
         uses: actions/setup-node@7c12f8017d5436eb855f1ed4399f037a36fbd9e8 # v2
@@ -18,7 +19,7 @@ jobs:
           fetch-depth: 0    
       - uses: di-sukharev/opencommit@4e25f1460af4747fba99415afec991f3dfe8444f # github-action-v1.0.4
         with:
-          GITHUB_TOKEN: ${{ secrets.WILDCARD_GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         env:
           OCO_OPENAI_API_KEY: ${{ secrets.OCO_OPENAI_API_KEY }}
 

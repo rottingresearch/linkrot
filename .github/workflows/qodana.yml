@@ -21,6 +21,6 @@ jobs:
           fetch-depth: 0  # a full history is required for pull request analysis
           persist-credentials: false
       - name: 'Qodana Scan'
-        uses: JetBrains/qodana-action@c5a69b02e6c1adb092153f7a479169a4b9f3a1cf # v2024.1
+        uses: JetBrains/qodana-action@c5a69b02e6c1adb092153f7a479169a4b9f3a1cf # v2024.1.10
         env:
           QODANA_TOKEN: ${{ github.event_name != 'pull_request' && secrets.QODANA_TOKEN || '' }}
