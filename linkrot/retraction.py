@@ -13,6 +13,7 @@ from typing import Set, Dict, Optional
 from urllib.parse import quote
 
 from linkrot.colorprint import colorprint, OKBLUE, FAIL, WARNING
+from linkrot.terminal import escape_controls
 
 
 class RetractionChecker:
@@ -70,7 +71,8 @@ class RetractionChecker:
                 'reason': Optional[str],
                 'notice_url': Optional[str],
                 'title': Optional[str],
-                'journal': Optional[str]
+                'journal': Optional[str],
+                'error': Optional[str]
             }
         """
         if not doi:
@@ -94,31 +96,25 @@ class RetractionChecker:
             'error': None
         }
         
-        try:
-            # Try multiple approaches to check for retractions
+        errors = []
+        for name, check in (
+            ('Retraction Watch', self._check_via_api),
+            ('CrossRef', self._check_via_crossref),
+            ('DOI metadata', self._check_metadata_indicators),
+        ):
+            if result['is_retracted']:
+                break
+            try:
+                info = check(doi)
+                if info:
+                    result.update(info)
+            except Exception as e:
+                errors.append(f"{name}: {str(e)}")
 
-            # Method 1: Direct API call (if available)
-            retraction_info = self._check_via_api(doi)
-            if retraction_info:
-                result.update(retraction_info)
-
-            # Method 2: Check via CrossRef API for retraction notices
-            if not result['is_retracted']:
-                crossref_info = self._check_via_crossref(doi)
-                if crossref_info:
-                    result.update(crossref_info)
-
-            # Method 3: Check common retraction indicators in metadata
-            if not result['is_retracted']:
-                metadata_info = self._check_metadata_indicators(doi)
-                if metadata_info:
-                    result.update(metadata_info)
-
-        except Exception as e:
-            result['error'] = f"Error checking DOI: {str(e)}"
-
-        # Cache the result
-        self.cache[doi] = result
+        if errors:
+            result['error'] = "; ".join(errors)
+        else:
+            self.cache[doi] = result
         return result
     
     def _check_via_api(self, doi: str) -> Optional[Dict]:
@@ -146,39 +142,45 @@ class RetractionChecker:
 
         CrossRef sometimes contains retraction notices and corrections.
         """
-        try:
-            url = f"https://api.crossref.org/works/{quote(doi)}"
-            response = self.session.get(url, timeout=10)
-            
-            if response.status_code == 200:
-                data = response.json()
-                work = data.get('message', {})
+        url = f"https://api.crossref.org/works/{quote(doi)}"
+        response = self.session.get(url, timeout=10)
+        if response.status_code != 200:
+            raise ValueError(f"HTTP status {response.status_code}")
 
-                # Check for retraction indicators
-                title = work.get('title', [''])[0].lower()
-                subject = ' '.join(work.get('subject', [])).lower()
+        data = response.json()
+        work = data['message']
+        if not isinstance(work, dict):
+            raise ValueError("Invalid CrossRef message")
 
-                # Common retraction indicators
-                retraction_keywords = [
-                    'retraction', 'retracted', 'withdrawn', 'withdrawal',
-                    'correction', 'erratum', 'corrigendum'
-                ]
+        # Check for retraction indicators
+        titles = work.get('title', [])
+        subjects = work.get('subject', [])
+        if (not isinstance(titles, list) or
+                not all(isinstance(item, str) for item in titles) or
+                not isinstance(subjects, list) or
+                not all(isinstance(item, str) for item in subjects)):
+            raise ValueError("Invalid CrossRef title or subject")
+        title = titles[0].lower() if titles else ''
+        subject = ' '.join(subjects).lower()
 
-                is_retracted = any(keyword in title or keyword in subject
-                                   for keyword in retraction_keywords[:4])
+        # Common retraction indicators
+        retraction_keywords = [
+            'retraction', 'retracted', 'withdrawn', 'withdrawal',
+            'correction', 'erratum', 'corrigendum'
+        ]
 
-                if is_retracted:
-                    return {
-                        'is_retracted': True,
-                        'title': work.get('title', [''])[0],
-                        'journal': (work.get('container-title', [''])[0]
-                                    if work.get('container-title') else None),
-                        'reason': 'Detected via CrossRef metadata',
-                        'notice_url': f"https://doi.org/{doi}"
-                    }
+        is_retracted = any(keyword in title or keyword in subject
+                           for keyword in retraction_keywords[:4])
 
-        except Exception:
-            pass
+        if is_retracted:
+            return {
+                'is_retracted': True,
+                'title': titles[0] if titles else None,
+                'journal': (work.get('container-title', [''])[0]
+                            if work.get('container-title') else None),
+                'reason': 'Detected via CrossRef metadata',
+                'notice_url': f"https://doi.org/{doi}"
+            }
 
         return None
     
@@ -189,34 +191,30 @@ class RetractionChecker:
         This method looks for common patterns that might indicate
         a retraction or withdrawal.
         """
-        try:
-            # Check DOI.org for metadata
-            url = f"https://doi.org/{doi}"
-            response = self.session.get(url, timeout=10, allow_redirects=True)
+        # Check DOI.org for metadata
+        url = f"https://doi.org/{doi}"
+        response = self.session.get(url, timeout=10, allow_redirects=True)
+        if response.status_code != 200:
+            raise ValueError(f"HTTP status {response.status_code}")
+        text = response.text.lower()
 
-            if response.status_code == 200:
-                text = response.text.lower()
+        # Strong retraction indicators
+        strong_indicators = [
+            'this article has been retracted',
+            'this paper has been retracted',
+            'retraction notice',
+            'withdrawn by the author',
+            'article withdrawn'
+        ]
 
-                # Strong retraction indicators
-                strong_indicators = [
-                    'this article has been retracted',
-                    'this paper has been retracted',
-                    'retraction notice',
-                    'withdrawn by the author',
-                    'article withdrawn'
-                ]
-
-                for indicator in strong_indicators:
-                    if indicator in text:
-                        return {
-                            'is_retracted': True,
-                            'reason': f'Retraction notice found: '
-                                      f'"{indicator}"',
-                            'notice_url': url
-                        }
-
-        except Exception:
-            pass
+        for indicator in strong_indicators:
+            if indicator in text:
+                return {
+                    'is_retracted': True,
+                    'reason': f'Retraction notice found: '
+                              f'"{indicator}"',
+                    'notice_url': url
+                }
 
         return None
     
@@ -262,7 +260,9 @@ class RetractionChecker:
             'error_count': len(error_dois),
             'retracted_dois': retracted_dois,
             'error_dois': error_dois,
-            'clean_count': total_dois - len(retracted_dois) - len(error_dois)
+            'clean_count': sum(1 for info in results.values()
+                               if not info.get('is_retracted', False)
+                               and not info.get('error'))
         }
 
 
@@ -280,7 +280,10 @@ def check_dois_for_retractions(dois: Set[str], verbose: bool = False) -> Dict:
     if not dois:
         return {
             'results': {},
-            'summary': {'total_checked': 0, 'retracted_count': 0}
+            'summary': {
+                'total_checked': 0, 'retracted_count': 0, 'error_count': 0,
+                'retracted_dois': [], 'error_dois': [], 'clean_count': 0
+            }
         }
 
     checker = RetractionChecker()
@@ -316,17 +319,18 @@ def _print_retraction_results(results: Dict[str, Dict], summary: Dict):
         colorprint(FAIL, "\n⚠️  RETRACTED PAPERS FOUND:")
         for doi in summary['retracted_dois']:
             info = results[doi]
-            colorprint(FAIL, f"  DOI: {doi}")
+            colorprint(FAIL, f"  DOI: {escape_controls(doi)}")
             if info.get('title'):
-                print(f"    Title: {info['title']}")
+                print(f"    Title: {escape_controls(info['title'])}")
             if info.get('journal'):
-                print(f"    Journal: {info['journal']}")
+                print(f"    Journal: {escape_controls(info['journal'])}")
             if info.get('reason'):
-                print(f"    Reason: {info['reason']}")
+                print(f"    Reason: {escape_controls(info['reason'])}")
             if info.get('retraction_date'):
-                print(f"    Retraction Date: {info['retraction_date']}")
+                print("    Retraction Date: "
+                      f"{escape_controls(info['retraction_date'])}")
             if info.get('notice_url'):
-                print(f"    Notice: {info['notice_url']}")
+                print(f"    Notice: {escape_controls(info['notice_url'])}")
             print()
 
     # Print errors if any
@@ -334,7 +338,7 @@ def _print_retraction_results(results: Dict[str, Dict], summary: Dict):
         colorprint(WARNING, "\n⚠️  Errors encountered:")
         for doi in summary['error_dois']:
             error = results[doi].get('error', 'Unknown error')
-            print(f"  {doi}: {error}")
+            print(f"  {escape_controls(doi)}: {escape_controls(error)}")
 
 
 if __name__ == "__main__":

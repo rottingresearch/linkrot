@@ -37,13 +37,13 @@ class TestSanitizeUrl:
         """Test URL without protocol prefix."""
         url = "example.com"
         result = sanitize_url(url)
-        assert result == "http://example.com"
+        assert result == "https://example.com"
 
     def test_sanitize_url_with_subdomain(self):
         """Test URL with subdomain without protocol."""
         url = "www.example.com"
         result = sanitize_url(url)
-        assert result == "http://www.example.com"
+        assert result == "https://www.example.com"
 
     def test_sanitize_url_case_insensitive_http(self):
         """Test case insensitive HTTP detection."""
@@ -61,7 +61,7 @@ class TestSanitizeUrl:
         """Test URL with unicode characters."""
         url = "example.com/café"
         result = sanitize_url(url)
-        assert result == "http://example.com/caf"  # unicode stripped
+        assert result == "https://example.com/caf"  # unicode stripped
 
     def test_sanitize_url_empty(self):
         """Test empty URL."""
@@ -79,7 +79,19 @@ class TestSanitizeUrl:
         """Test URL with path components."""
         url = "example.com/path/to/resource"
         result = sanitize_url(url)
-        assert result == "http://example.com/path/to/resource"
+        assert result == "https://example.com/path/to/resource"
+
+    @patch('linkrot.downloader.Request')
+    @patch('linkrot.downloader.urlopen')
+    def test_status_code_uses_https_for_scheme_less_url(self, mock_urlopen, mock_request):
+        """Test scheme-less URLs are checked over HTTPS."""
+        mock_response = Mock()
+        mock_response.getcode.return_value = 200
+        mock_urlopen.return_value = mock_response
+
+        get_status_code("example.com")
+
+        mock_request.assert_called_once_with("https://example.com")
 
 
 class TestGetStatusCode:
@@ -158,19 +170,15 @@ class TestGetStatusCode:
         assert mock_urlopen.called
 
     @patch('linkrot.downloader.urlopen')
-    def test_get_status_code_ssl_context(self, mock_urlopen):
-        """Test that SSL context is used."""
+    def test_get_status_code_uses_default_ssl_context(self, mock_urlopen):
+        """Test that the default certificate-verifying SSL context is used."""
         mock_response = Mock()
         mock_response.getcode.return_value = 200
         mock_urlopen.return_value = mock_response
         
         get_status_code("https://example.com")
         
-        # Verify SSL context was passed (check that urlopen was called with context)
-        assert mock_urlopen.called
-        call_kwargs = mock_urlopen.call_args[1] if mock_urlopen.call_args else {}
-        assert 'context' in call_kwargs
-        assert "context" in call_kwargs
+        assert "context" not in mock_urlopen.call_args.kwargs
 
 
 class TestCheckRefs:
@@ -357,6 +365,29 @@ class TestCheckRefs:
 
 class TestDownloadUrls:
     """Test URL downloading functionality."""
+
+    @patch('linkrot.downloader.urlopen')
+    @patch('linkrot.downloader.ThreadPool')
+    def test_download_urls_uses_default_ssl_context(
+        self, mock_threadpool, mock_urlopen, tmp_path
+    ):
+        """Test that downloads use the default certificate-verifying SSL context."""
+        response = Mock()
+        response.getcode.return_value = 200
+        response.read.return_value = b"pdf"
+        mock_urlopen.return_value = response
+        mock_pool = Mock()
+        mock_threadpool.return_value = mock_pool
+        mock_pool.map.side_effect = lambda func, urls: [func(url) for url in urls]
+
+        download_urls(
+            ["https://example.com/file.pdf"], str(tmp_path), verbose=False
+        )
+
+        assert mock_urlopen.call_count == 2
+        assert all(
+            "context" not in call.kwargs for call in mock_urlopen.call_args_list
+        )
 
     @patch('os.makedirs')
     @patch('os.path.exists')
