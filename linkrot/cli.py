@@ -227,6 +227,10 @@ def main():
             print_to_console(text)
         return
 
+    if args.check_retractions and args.json:
+        dois = extract_doi(pdf.get_text())
+        pdf.summary["retraction_check"] = check_dois_for_retractions(dois)
+
     # Print Metadata
     if args.json:
         # in JSON format
@@ -264,16 +268,12 @@ def main():
         archive_links(refs)
 
     # Check for retracted papers
-    if args.check_retractions:
+    if args.check_retractions and not args.json:
         text = pdf.get_text()
         dois = extract_doi(text)
         if dois:
             print(f"\nFound {len(dois)} DOI(s) to check for retractions...")
-            retraction_results = check_dois_for_retractions(dois, verbose=True)
-            
-            # Add retraction info to summary if JSON output
-            if args.json:
-                pdf.summary["retraction_check"] = retraction_results
+            check_dois_for_retractions(dois, verbose=True)
         else:
             print("\nNo DOIs found in the document to check for retractions.")
 
