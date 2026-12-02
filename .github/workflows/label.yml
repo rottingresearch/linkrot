@@ -17,6 +17,6 @@ jobs:
       pull-requests: write
 
     steps:
-    - uses: actions/labeler@v2
+    - uses: actions/labeler@5f867a63be70efff62b767459b009290364495eb # v2
       with:
         repo-token: "${{ secrets.GITHUB_TOKEN }}"
