@@ -7,6 +7,7 @@ and identifying retracted papers.
 """
 
 import pytest
+import requests
 from unittest.mock import patch, Mock
 from linkrot.retraction import (
     RetractionChecker,
@@ -136,8 +137,62 @@ class TestRetractionChecker:
         mock_get.return_value = mock_response
         
         result = checker._check_via_crossref("10.1000/test")
-        
         assert result is None
+
+    @pytest.mark.parametrize("failure", [
+        requests.Timeout("timeout"),
+        requests.ConnectionError("DNS failure"),
+        Mock(status_code=503),
+        Mock(status_code=404),
+        Mock(status_code=200,
+             json=Mock(side_effect=ValueError("invalid JSON"))),
+        Mock(status_code=200, json=Mock(return_value={})),
+    ])
+    def test_failed_checks_are_not_clean(self, failure, capsys):
+        checker = RetractionChecker()
+        checker.min_request_interval = 0
+        with patch.object(checker.session, 'get', side_effect=[failure]):
+            result = checker.check_doi("10.1000/test")
+
+        summary = checker.get_retraction_summary({"10.1000/test": result})
+        assert result['is_retracted'] is False
+        assert "CrossRef" in result['error']
+        assert summary['clean_count'] == 0
+        assert summary['error_count'] == 1
+        assert "10.1000/test" not in checker.cache
+        _print_retraction_results({"10.1000/test": result}, summary)
+        assert "Clean papers: 0" in capsys.readouterr().out
+
+    def test_failure_does_not_prevent_retry(self):
+        checker = RetractionChecker()
+        checker.min_request_interval = 0
+        crossref = Mock(status_code=200, json=Mock(return_value={
+            'message': {'update-to': [{'type': 'retraction'}]}
+        }))
+        with patch.object(checker.session, 'get', side_effect=[
+                requests.Timeout("timeout"), crossref]):
+            first = checker.check_doi("10.1000/test")
+            second = checker.check_doi("10.1000/test")
+
+        assert first['is_retracted'] is False
+        assert "CrossRef" in first['error']
+        summary = checker.get_retraction_summary({"10.1000/test": first})
+        assert summary['retracted_count'] == 0
+        assert summary['error_count'] == 1
+        assert summary['clean_count'] == 0
+        assert second['is_retracted'] is True
+        assert second['error'] is None
+
+    def test_successful_checks_are_clean(self):
+        checker = RetractionChecker()
+        crossref = Mock(status_code=200, json=Mock(return_value={
+            'message': {'title': [], 'subject': []}
+        }))
+        with patch.object(checker.session, 'get', return_value=crossref):
+            result = checker.check_doi("10.1000/test")
+        assert result['error'] is None
+        assert checker.get_retraction_summary(
+            {"10.1000/test": result})['clean_count'] == 1
 
     @patch('requests.Session.get')
     def test_check_via_crossref_error(self, mock_get):
@@ -147,9 +202,8 @@ class TestRetractionChecker:
         # Mock network error
         mock_get.side_effect = Exception("Network error")
         
-        result = checker._check_via_crossref("10.1000/test")
-        
-        assert result is None
+        with pytest.raises(Exception, match="Network error"):
+            checker._check_via_crossref("10.1000/test")
 
     @patch('requests.Session.get')
     def test_check_via_crossref_ignores_text_without_relation(self, mock_get):
@@ -218,6 +272,8 @@ class TestConvenienceFunctions:
         assert result['results'] == {}
         assert result['summary']['total_checked'] == 0
         assert result['summary']['retracted_count'] == 0
+        assert result['summary']['error_count'] == 0
+        assert result['summary']['clean_count'] == 0
 
     @patch('linkrot.retraction.RetractionChecker')
     def test_check_dois_for_retractions_with_dois(self, mock_checker_class):

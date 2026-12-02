@@ -15,6 +15,9 @@ The retraction checking feature checks Crossref metadata for explicit retraction
 - **Caching**: Avoids repeated API calls for the same DOIs
 - **Comprehensive Error Handling**: Graceful handling of API failures
 
+Failed or incomplete checks are reported as errors, not clean papers. Failed
+checks are not cached, so a later check can retry them.
+
 ### 2. CLI Integration (`linkrot/cli.py`)
 
 - **New Command Line Option**: `-r, --check-retractions`

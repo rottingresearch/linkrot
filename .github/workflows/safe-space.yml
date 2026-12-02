@@ -7,9 +7,9 @@ jobs:
     runs-on: [ubuntu-latest]
     name: Toxicity check
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2
       - name: Safe space - action step
-        uses: charliegerard/safe-space@master
+        uses: charliegerard/safe-space@875e81b667684abe236d0cc6b525b00867b511cf # master
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           toxicity_threshold: 0.7

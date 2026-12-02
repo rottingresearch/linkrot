@@ -7,6 +7,7 @@ from typing import Set, Dict, Optional
 from urllib.parse import quote
 
 from linkrot.colorprint import colorprint, OKBLUE, FAIL, WARNING
+from linkrot.terminal import escape_controls
 
 
 class RetractionChecker:
@@ -58,7 +59,8 @@ class RetractionChecker:
                 'reason': Optional[str],
                 'notice_url': Optional[str],
                 'title': Optional[str],
-                'journal': Optional[str]
+                'journal': Optional[str],
+                'error': Optional[str]
             }
         """
         if not doi:
@@ -88,55 +90,53 @@ class RetractionChecker:
                 result.update(crossref_info)
 
         except Exception as e:
-            result['error'] = f"Error checking DOI: {str(e)}"
+            result['error'] = f"CrossRef: {str(e)}"
+        else:
+            self.cache[doi] = result
 
-        # Cache the result
-        self.cache[doi] = result
         return result
     
     def _check_via_crossref(self, doi: str) -> Optional[Dict]:
         """
         Check for an explicit retraction relation in Crossref metadata.
         """
-        try:
-            url = f"https://api.crossref.org/works/{quote(doi, safe='')}"
-            response = self.session.get(url, timeout=10)
-            
-            if response.status_code == 200:
-                data = response.json()
-                work = data.get('message', {})
-                retraction = None
-                for relation in work.get('update-to', []):
-                    if not isinstance(relation, dict):
-                        continue
-                    relation_type = relation.get('type')
-                    if not isinstance(relation_type, str):
-                        continue
-                    if relation_type.lower() == 'retraction':
-                        retraction = relation
-                        break
+        url = f"https://api.crossref.org/works/{quote(doi, safe='')}"
+        response = self.session.get(url, timeout=10)
+        if response.status_code != 200:
+            raise ValueError(f"HTTP status {response.status_code}")
 
-                if retraction:
-                    title = work.get('title', [''])
-                    return {
-                        'is_retracted': True,
-                        'title': title[0] if title else None,
-                        'journal': (work.get('container-title', [''])[0]
-                                    if work.get('container-title') else None),
-                        'reason': (
-                            'Crossref metadata links this DOI to a retraction'
-                        ),
-                        'notice_url': (
-                            'https://doi.org/{}'.format(
-                                quote(retraction['DOI'], safe='')
-                            )
-                            if retraction.get('DOI') else
-                            f"https://doi.org/{quote(doi, safe='')}"
-                        )
-                    }
+        data = response.json()
+        work = data['message']
+        if not isinstance(work, dict):
+            raise ValueError("Invalid CrossRef message")
 
-        except Exception:
-            pass
+        retraction = None
+        for relation in work.get('update-to', []):
+            if not isinstance(relation, dict):
+                continue
+            relation_type = relation.get('type')
+            if not isinstance(relation_type, str):
+                continue
+            if relation_type.lower() == 'retraction':
+                retraction = relation
+                break
+
+        if retraction:
+            title = work.get('title', [''])
+            return {
+                'is_retracted': True,
+                'title': title[0] if title else None,
+                'journal': (work.get('container-title', [''])[0]
+                            if work.get('container-title') else None),
+                'reason': 'Crossref metadata links this DOI to a retraction',
+                'notice_url': (
+                    'https://doi.org/{}'.format(
+                        quote(retraction['DOI'], safe='')
+                    )
+                    if retraction.get('DOI') else
+                    f"https://doi.org/{quote(doi, safe='')}"
+                )
+            }
 
         return None
     
@@ -182,7 +182,9 @@ class RetractionChecker:
             'error_count': len(error_dois),
             'retracted_dois': retracted_dois,
             'error_dois': error_dois,
-            'clean_count': total_dois - len(retracted_dois) - len(error_dois)
+            'clean_count': sum(1 for info in results.values()
+                               if not info.get('is_retracted', False)
+                               and not info.get('error'))
         }
 
 
@@ -200,7 +202,10 @@ def check_dois_for_retractions(dois: Set[str], verbose: bool = False) -> Dict:
     if not dois:
         return {
             'results': {},
-            'summary': {'total_checked': 0, 'retracted_count': 0}
+            'summary': {
+                'total_checked': 0, 'retracted_count': 0, 'error_count': 0,
+                'retracted_dois': [], 'error_dois': [], 'clean_count': 0
+            }
         }
 
     checker = RetractionChecker()
@@ -236,17 +241,18 @@ def _print_retraction_results(results: Dict[str, Dict], summary: Dict):
         colorprint(FAIL, "\n⚠️  RETRACTED PAPERS FOUND:")
         for doi in summary['retracted_dois']:
             info = results[doi]
-            colorprint(FAIL, f"  DOI: {doi}")
+            colorprint(FAIL, f"  DOI: {escape_controls(doi)}")
             if info.get('title'):
-                print(f"    Title: {info['title']}")
+                print(f"    Title: {escape_controls(info['title'])}")
             if info.get('journal'):
-                print(f"    Journal: {info['journal']}")
+                print(f"    Journal: {escape_controls(info['journal'])}")
             if info.get('reason'):
-                print(f"    Reason: {info['reason']}")
+                print(f"    Reason: {escape_controls(info['reason'])}")
             if info.get('retraction_date'):
-                print(f"    Retraction Date: {info['retraction_date']}")
+                print("    Retraction Date: "
+                      f"{escape_controls(info['retraction_date'])}")
             if info.get('notice_url'):
-                print(f"    Notice: {info['notice_url']}")
+                print(f"    Notice: {escape_controls(info['notice_url'])}")
             print()
 
     # Print errors if any
@@ -254,7 +260,7 @@ def _print_retraction_results(results: Dict[str, Dict], summary: Dict):
         colorprint(WARNING, "\n⚠️  Errors encountered:")
         for doi in summary['error_dois']:
             error = results[doi].get('error', 'Unknown error')
-            print(f"  {doi}: {error}")
+            print(f"  {escape_controls(doi)}: {escape_controls(error)}")
 
 
 if __name__ == "__main__":
