@@ -37,13 +37,13 @@ class TestSanitizeUrl:
         """Test URL without protocol prefix."""
         url = "example.com"
         result = sanitize_url(url)
-        assert result == "http://example.com"
+        assert result == "https://example.com"
 
     def test_sanitize_url_with_subdomain(self):
         """Test URL with subdomain without protocol."""
         url = "www.example.com"
         result = sanitize_url(url)
-        assert result == "http://www.example.com"
+        assert result == "https://www.example.com"
 
     def test_sanitize_url_case_insensitive_http(self):
         """Test case insensitive HTTP detection."""
@@ -61,7 +61,7 @@ class TestSanitizeUrl:
         """Test URL with unicode characters."""
         url = "example.com/café"
         result = sanitize_url(url)
-        assert result == "http://example.com/caf"  # unicode stripped
+        assert result == "https://example.com/caf"  # unicode stripped
 
     def test_sanitize_url_empty(self):
         """Test empty URL."""
@@ -79,7 +79,19 @@ class TestSanitizeUrl:
         """Test URL with path components."""
         url = "example.com/path/to/resource"
         result = sanitize_url(url)
-        assert result == "http://example.com/path/to/resource"
+        assert result == "https://example.com/path/to/resource"
+
+    @patch('linkrot.downloader.Request')
+    @patch('linkrot.downloader.urlopen')
+    def test_status_code_uses_https_for_scheme_less_url(self, mock_urlopen, mock_request):
+        """Test scheme-less URLs are checked over HTTPS."""
+        mock_response = Mock()
+        mock_response.getcode.return_value = 200
+        mock_urlopen.return_value = mock_response
+
+        get_status_code("example.com")
+
+        mock_request.assert_called_once_with("https://example.com")
 
 
 class TestGetStatusCode:
