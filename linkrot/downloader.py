@@ -1,8 +1,8 @@
 # importing modules
 from .colorprint import colorprint, OKGREEN, FAIL
 from .threadpool import ThreadPool
+from .terminal import escape_controls
 from collections import defaultdict
-import ssl
 import os
 import re
 import tempfile
@@ -19,21 +19,13 @@ MAX_THREADS_DEFAULT = 7
 MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
 DOWNLOAD_CHUNK_BYTES = 64 * 1024
 
-# Used to allow downloading files even if https certificate doesn't match
-if hasattr(ssl, "_create_unverified_context"):
-    ssl_unverified_context = ssl._create_unverified_context()
-else:
-    # Not existing in Python 2.6
-    ssl_unverified_context = ssl.SSLContext()
-
-
 def sanitize_url(url):
     """ Make sure this url works with urllib2 (ascii, http, etc) """
     if not url:
         return ""
     if not re.match('^http', url, re.IGNORECASE):
         # if url and not url.startswith("http"):
-        url = "http://%s" % url
+        url = "https://%s" % url
     url = url.encode("ascii", "ignore").decode("utf-8")
     return url
 
@@ -70,7 +62,7 @@ def get_status_code(url):
              Trident/5.0)",
         )
         request.get_method = lambda: "HEAD"
-        response = urlopen(request,timeout=10, context=ssl_unverified_context)
+        response = urlopen(request,timeout=10)
         # print response.info()
         return response.getcode()
     except HTTPError as e:
@@ -78,7 +70,7 @@ def get_status_code(url):
     except URLError as e:
         return e.reason
     except Exception as e:
-        print(e, url)
+        print(escape_controls(e), escape_controls(url))
         return None
 
 
@@ -92,9 +84,11 @@ def check_refs(refs, verbose=True, max_threads=MAX_THREADS_DEFAULT):
         codes[status_code].append(ref)
         if verbose:
             if status_code == "200":
-                colorprint(OKGREEN, "{} - {}".format(status_code, url))
+                colorprint(OKGREEN, "{} - {}".format(
+                    escape_controls(status_code), escape_controls(url)))
             else:
-                colorprint(FAIL, "{} - {}".format(status_code, url))
+                colorprint(FAIL, "{} - {}".format(
+                    escape_controls(status_code), escape_controls(url)))
 
     # Start a threadpool and add the check-url tasks
     try:
@@ -103,7 +97,7 @@ def check_refs(refs, verbose=True, max_threads=MAX_THREADS_DEFAULT):
         pool.wait_completion()
 
     except Exception as e:
-        print(e)
+        print(escape_controls(e))
     except KeyboardInterrupt:
         pass
 
@@ -114,12 +108,13 @@ def check_refs(refs, verbose=True, max_threads=MAX_THREADS_DEFAULT):
         output += "\n" + colorprint(OKGREEN, "%s working" % len(codes["200"]))
     for c in sorted(codes):
         if c != "200":
-            output += "\n" + colorprint(FAIL, "{} broken (reason: {})".format(len(codes[c]), c))  # noqa: E501
+            output += "\n" + colorprint(FAIL, "{} broken (reason: {})".format(
+                len(codes[c]), escape_controls(c)))
             for ref in codes[c]:
                 o = "  - %s" % ref.ref
                 if ref.page > 0:
                     o += " (page %s)" % ref.page
-                print(o)
+                print(escape_controls(o))
                 output += "\n" + o
 
     return output
@@ -138,7 +133,7 @@ def download_urls(
 
     def vprint(s):
         if verbose:
-            print(s)
+            print(escape_controls(s))
 # Download URL content in Directory
 
     def download_url(url):
@@ -162,18 +157,23 @@ def download_urls(
                         copy_download(response, f)
                     os.replace(temp_path, fn_download)
                     temp_path = None
-                    colorprint(OKGREEN, "Downloaded '%s' to '%s'" %
-                                        (url, fn_download))
+                    colorprint(
+                        OKGREEN, "Downloaded '%s' to '%s'" %
+                        (escape_controls(url), escape_controls(fn_download)))
                 else:
-                    colorprint(FAIL, "Error downloading '%s' (%s)" %
-                                     (url, status_code))
+                    colorprint(
+                        FAIL, "Error downloading '%s' (%s)" %
+                        (escape_controls(url), escape_controls(status_code)))
         except HTTPError as e:
-            colorprint(FAIL, "Error downloading '{}' ({})".format(url, e.code))
+            colorprint(FAIL, "Error downloading '{}' ({})".format(
+                escape_controls(url), escape_controls(e.code)))
         except URLError as e:
-            error_message = "Error downloading '{}' ({})".format(url, e.reason)
+            error_message = "Error downloading '{}' ({})".format(
+                escape_controls(url), escape_controls(e.reason))
             colorprint(FAIL, error_message)
         except Exception as e:
-            colorprint(FAIL, "Error downloading '{}' ({})".format(url, str(e)))
+            colorprint(FAIL, "Error downloading '{}' ({})".format(
+                escape_controls(url), escape_controls(e)))
         finally:
             if temp_path is not None:
                 os.unlink(temp_path)
@@ -189,6 +189,6 @@ def download_urls(
         pool.wait_completion()
 
     except Exception as e:
-        print(e)
+        print(escape_controls(e))
     except KeyboardInterrupt:
         pass

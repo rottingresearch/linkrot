@@ -1,3 +1,5 @@
+from .terminal import escape_controls
+
 # Following are the ANSI octal escape sequences for different formatting
 
 HEADER = "\033[95m"
@@ -28,6 +30,7 @@ def colorprint(color, s):
         None
 
     '''  # noqa: E501
-    output = "{}{}{}".format(color, s, ENDC)
+    output = "{}{}{}".format(
+        color, escape_controls(s, preserve_layout=True), ENDC)
     print(output)
     return output

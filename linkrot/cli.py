@@ -15,6 +15,7 @@ from linkrot.downloader import check_refs
 from linkrot.archive import archive_links
 from linkrot.retraction import check_dois_for_retractions
 from linkrot.extractor import extract_doi
+from linkrot.terminal import escape_controls
 
 
 # print(sys.version)
@@ -29,7 +30,8 @@ def exit_with_error(code, *objs):
         *objs: Exception encountered
 
     """
-    print("ERROR %s:" % code, *objs, file=sys.stderr)
+    print("ERROR %s:" % code, *(escape_controls(obj) for obj in objs),
+          file=sys.stderr)
     exit(code)
 
 
@@ -182,6 +184,7 @@ def get_text_output(pdf, args):
 def print_to_console(text):
     # Prints a (unicode) string to the console, encoded depending on the stdout
     # encoding (eg. cp437 on Windows). Works with Python 2 and 3.
+    text = escape_controls(text, preserve_layout=True)
     try:
         sys.stdout.write(text)
     except UnicodeEncodeError:
@@ -227,6 +230,10 @@ def main():
             print_to_console(text)
         return
 
+    if args.check_retractions and args.json:
+        dois = extract_doi(pdf.get_text())
+        pdf.summary["retraction_check"] = check_dois_for_retractions(dois)
+
     # Print Metadata
     if args.json:
         # in JSON format
@@ -264,16 +271,12 @@ def main():
         archive_links(refs)
 
     # Check for retracted papers
-    if args.check_retractions:
+    if args.check_retractions and not args.json:
         text = pdf.get_text()
         dois = extract_doi(text)
         if dois:
             print(f"\nFound {len(dois)} DOI(s) to check for retractions...")
-            retraction_results = check_dois_for_retractions(dois, verbose=True)
-            
-            # Add retraction info to summary if JSON output
-            if args.json:
-                pdf.summary["retraction_check"] = retraction_results
+            check_dois_for_retractions(dois, verbose=True)
         else:
             print("\nNo DOIs found in the document to check for retractions.")
 
@@ -282,7 +285,8 @@ def main():
         if args.download_pdfs:
             print(
                 "\nDownloading %s pdfs to '%s'..."
-                % (len(pdf.get_references("pdf")), args.download_pdfs)
+                % (len(pdf.get_references("pdf")),
+                   escape_controls(args.download_pdfs))
             )
             pdf.download_pdfs(args.download_pdfs)
             print("All done!")

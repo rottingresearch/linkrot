@@ -2,20 +2,21 @@
 
 ## Overview
 
-The retraction checking feature has been successfully added to the linkrot project. This functionality allows users to check DOIs found in PDF documents against retraction databases to identify potentially retracted papers.
+The retraction checking feature checks Crossref metadata for explicit retraction relationships associated with DOIs found in PDF documents.
 
 ## Features Implemented
 
 ### 1. Core Retraction Module (`linkrot/retraction.py`)
 
-- **RetractionChecker Class**: Main class for checking DOIs against retraction databases
+- **RetractionChecker Class**: Main class for checking DOIs against Crossref metadata
 - **Multiple Detection Methods**:
-  - CrossRef API integration for retraction notices
-  - Metadata analysis for retraction indicators  
-  - Placeholder for direct Retraction Watch Database API (when available)
+  - Crossref API integration for structured retraction relationships
 - **Rate Limiting**: Respectful API usage with configurable delays
 - **Caching**: Avoids repeated API calls for the same DOIs
 - **Comprehensive Error Handling**: Graceful handling of API failures
+
+Failed or incomplete checks are reported as errors, not clean papers. Failed
+checks are not cached, so a later check can retry them.
 
 ### 2. CLI Integration (`linkrot/cli.py`)
 
@@ -26,11 +27,11 @@ The retraction checking feature has been successfully added to the linkrot proje
 
 ### 3. Detection Methods
 
-The retraction checker uses multiple approaches to identify retractions:
+The retraction checker identifies retractions using:
 
-1. **CrossRef API**: Checks paper metadata for retraction keywords in titles and subjects
-2. **Metadata Analysis**: Scans DOI landing pages for retraction notices
-3. **Future Extension**: Ready for direct Retraction Watch Database API integration
+1. **Crossref API**: Checks for an explicit `update-to` relation of type `retraction`
+
+Titles, subjects, and DOI landing-page text are not used to determine retraction status. This check is not a comprehensive retraction database and may not identify every retracted paper.
 
 ### 4. Key Functions
 
