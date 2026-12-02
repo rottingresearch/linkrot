@@ -259,6 +259,27 @@ class TestMainFunction:
         except json.JSONDecodeError:
             pytest.fail("Output should be valid JSON")
 
+    @patch('linkrot.retraction.requests.Session.get')
+    @patch('linkrot.linkrot')
+    @patch('sys.argv', ['linkrot', 'test.pdf', '--json', '--check-retractions'])
+    def test_main_json_retraction_errors(self, mock_linkrot_class, mock_get,
+                                         capsys):
+        mock_pdf = Mock()
+        mock_pdf.summary = {}
+        mock_pdf.get_text.return_value = "DOI:10.1234/example"
+        mock_linkrot_class.return_value = mock_pdf
+        mock_get.side_effect = [
+            Exception("CrossRef unavailable"),
+            Mock(status_code=200, text="Normal paper")
+        ]
+
+        main()
+
+        report = json.loads(capsys.readouterr().out)['retraction_check']
+        assert report['summary']['clean_count'] == 0
+        assert report['summary']['error_count'] == 1
+        assert "CrossRef" in report['results']['10.1234/example']['error']
+
     @pytest.mark.skip(reason="Complex integration test - needs investigation")  
     @patch('linkrot.downloader.check_refs')
     def test_main_check_links(self, mock_check_refs):
