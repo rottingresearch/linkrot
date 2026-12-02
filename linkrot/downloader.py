@@ -46,6 +46,11 @@ def copy_download(response, output):
             min(DOWNLOAD_CHUNK_BYTES, MAX_DOWNLOAD_BYTES - total + 1)
         )
         if not chunk:
+            remaining = getattr(response, "length", None)
+            if isinstance(remaining, int) and remaining > 0:
+                raise ValueError(
+                    "Incomplete download: {} bytes missing".format(remaining)
+                )
             break
         total += len(chunk)
         if total > MAX_DOWNLOAD_BYTES:
