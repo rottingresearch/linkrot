@@ -3,6 +3,7 @@ Comprehensive tests for the downloader module.
 Tests URL downloading, status checking, and link validation functionality.
 """
 
+import ntpath
 import pytest
 from unittest.mock import Mock, patch, MagicMock
 from urllib.request import HTTPError
@@ -13,7 +14,8 @@ from linkrot.downloader import (
     sanitize_url,
     get_status_code,
     check_refs,
-    download_urls
+    download_urls,
+    _download_filename,
 )
 from linkrot.backends import Reference
 
@@ -357,6 +359,33 @@ class TestCheckRefs:
 
 class TestDownloadUrls:
     """Test URL downloading functionality."""
+
+    @pytest.mark.parametrize(
+        "url, expected",
+        [
+            ("https://example.com/reports/file.pdf?download=1", "file.pdf"),
+            ("https://attacker.example/..\\..\\evil.pdf", "evil.pdf"),
+            ("https://attacker.example/safe/..\\..\\evil.pdf?download=1", "evil.pdf"),
+            ("https://attacker.example/C:evil.pdf", "evil.pdf"),
+        ],
+    )
+    def test_download_filename_stays_within_output_directory(self, url, expected):
+        """Test URL path separators cannot escape the output directory."""
+        filename = _download_filename(url)
+
+        assert filename == expected
+        target = r"C:\downloads"
+        destination = ntpath.join(target, filename)
+        assert ntpath.commonpath([target, destination]) == ntpath.normpath(target)
+
+    @pytest.mark.parametrize(
+        "url",
+        ["https://example.com", "https://example.com/.", "https://example.com/.."],
+    )
+    def test_download_filename_rejects_empty_or_dot_names(self, url):
+        """Test URLs without a usable filename are rejected."""
+        with pytest.raises(ValueError, match="URL must include a filename"):
+            _download_filename(url)
 
     @patch('os.makedirs')
     @patch('os.path.exists')
