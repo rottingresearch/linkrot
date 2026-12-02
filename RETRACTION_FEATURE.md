@@ -17,6 +17,11 @@ The retraction checking feature has been successfully added to the linkrot proje
 - **Caching**: Avoids repeated API calls for the same DOIs
 - **Comprehensive Error Handling**: Graceful handling of API failures
 
+Failed or incomplete checks are reported as errors, not clean papers. A
+retraction found by one method is still reported if another method failed;
+such a DOI appears in both the retracted and error counts. Failed checks are
+not cached, so a later check can retry them.
+
 ### 2. CLI Integration (`linkrot/cli.py`)
 
 - **New Command Line Option**: `-r, --check-retractions`
