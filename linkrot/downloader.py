@@ -5,6 +5,8 @@ from .terminal import escape_controls
 from collections import defaultdict
 import os
 import re
+import tempfile
+from contextlib import closing
 
 
 from urllib.request import Request, urlopen, HTTPError
@@ -14,6 +16,8 @@ unicode = str
 
 # global variable
 MAX_THREADS_DEFAULT = 7
+MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+DOWNLOAD_CHUNK_BYTES = 64 * 1024
 
 def sanitize_url(url):
     """ Make sure this url works with urllib2 (ascii, http, etc) """
@@ -24,6 +28,28 @@ def sanitize_url(url):
         url = "https://%s" % url
     url = url.encode("ascii", "ignore").decode("utf-8")
     return url
+
+
+def copy_download(response, output):
+    """Copy a response in bounded chunks, rejecting oversized downloads."""
+    total = 0
+    while True:
+        chunk = response.read(
+            min(DOWNLOAD_CHUNK_BYTES, MAX_DOWNLOAD_BYTES - total + 1)
+        )
+        if not chunk:
+            remaining = getattr(response, "length", None)
+            if isinstance(remaining, int) and remaining > 0:
+                raise ValueError(
+                    "Incomplete download: {} bytes missing".format(remaining)
+                )
+            break
+        total += len(chunk)
+        if total > MAX_DOWNLOAD_BYTES:
+            raise ValueError(
+                "Download exceeds {} bytes".format(MAX_DOWNLOAD_BYTES)
+            )
+        output.write(chunk)
 
 
 def get_status_code(url):
@@ -111,20 +137,26 @@ def download_urls(
 # Download URL content in Directory
 
     def download_url(url):
+        temp_path = None
         try:
             fn = url.split("/")[-1].split("?")[0]
             fn_download = os.path.join(output_directory, fn)
-            with open(fn_download, "wb") as f:
-                request = Request(sanitize_url(url))
-                request.add_header(
-                    "User-Agent",
-                    "Mozilla/5.0 (compatible; "
-                    "MSIE 9.0; Windows NT 6.1; Trident/5.0)",
-                )
-                response = urlopen(request,timeout=10)
+            request = Request(sanitize_url(url))
+            request.add_header(
+                "User-Agent",
+                "Mozilla/5.0 (compatible; "
+                "MSIE 9.0; Windows NT 6.1; Trident/5.0)",
+            )
+            with closing(urlopen(request, timeout=10)) as response:
                 status_code = response.getcode()
                 if status_code == 200:
-                    f.write(urlopen(request,timeout=10).read())
+                    with tempfile.NamedTemporaryFile(
+                        dir=output_directory, delete=False
+                    ) as f:
+                        temp_path = f.name
+                        copy_download(response, f)
+                    os.replace(temp_path, fn_download)
+                    temp_path = None
                     colorprint(
                         OKGREEN, "Downloaded '%s' to '%s'" %
                         (escape_controls(url), escape_controls(fn_download)))
@@ -142,6 +174,9 @@ def download_urls(
         except Exception as e:
             colorprint(FAIL, "Error downloading '{}' ({})".format(
                 escape_controls(url), escape_controls(e)))
+        finally:
+            if temp_path is not None:
+                os.unlink(temp_path)
 
     # Create directory
     if not os.path.exists(output_directory):

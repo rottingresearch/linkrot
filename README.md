@@ -234,6 +234,10 @@ Return type: None
 
 Information Provided: Downloads all the reference PDFs to the specified directory.
 
+Remote source PDFs and each referenced download are limited to 50 MiB.
+Downloads exceeding this limit fail; incomplete referenced files are discarded.
+Local source files are not subject to this download limit.
+
 ## 3. Linkrot downloader functions
 
 Import:
