@@ -5,6 +5,7 @@ Inspired by http://stackoverflow.com/a/7257510
 from threading import Thread
 
 from queue import Queue
+from .terminal import escape_controls
 
 
 class Worker(Thread):
@@ -22,7 +23,7 @@ class Worker(Thread):
             try:
                 func(*args, **kargs)
             except Exception as e:
-                print(e)
+                print(escape_controls(e))
             finally:
                 self.tasks.task_done()
 
