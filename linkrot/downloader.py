@@ -4,11 +4,13 @@ from .threadpool import ThreadPool
 from .terminal import escape_controls
 from collections import defaultdict
 import os
+import ntpath
 import re
 
 
 from urllib.request import Request, urlopen, HTTPError
 from urllib.error import URLError
+from urllib.parse import urlsplit
 
 unicode = str
 
@@ -24,6 +26,16 @@ def sanitize_url(url):
         url = "https://%s" % url
     url = url.encode("ascii", "ignore").decode("utf-8")
     return url
+
+
+def _download_filename(url):
+    """Return a safe leaf filename from a URL path."""
+    path = urlsplit(url).path.replace("\\", "/")
+    filename = path.rsplit("/", 1)[-1]
+    _, filename = ntpath.splitdrive(filename)
+    if filename in ("", ".", ".."):
+        raise ValueError("URL must include a filename")
+    return filename
 
 
 def get_status_code(url):
@@ -112,7 +124,7 @@ def download_urls(
 
     def download_url(url):
         try:
-            fn = url.split("/")[-1].split("?")[0]
+            fn = _download_filename(url)
             fn_download = os.path.join(output_directory, fn)
             with open(fn_download, "wb") as f:
                 request = Request(sanitize_url(url))
