@@ -9,7 +9,7 @@ import os
 import json
 import shutil
 from unittest.mock import Mock, patch, MagicMock
-from io import StringIO
+from io import BytesIO, StringIO
 
 import linkrot
 from linkrot.backends import Reference, PyMuPDFBackend
@@ -107,7 +107,7 @@ class TestFullWorkflowIntegration:
         
         # Setup URL response
         mock_response = Mock()
-        mock_response.read.return_value = b"fake pdf content"
+        mock_response.read.side_effect = [b"fake pdf content", b""]
         mock_urlopen.return_value = mock_response
         
         # Setup backend
@@ -122,6 +122,36 @@ class TestFullWorkflowIntegration:
         assert pdf.is_url
         assert pdf.fn == "paper.pdf"
         assert pdf.uri == "http://example.com/paper.pdf"
+
+    @pytest.mark.parametrize("data, accepted", [
+        (b"1234567", True),
+        (b"12345678", True),
+        (b"123456789", False),
+    ])
+    def test_source_download_size_limit(self, monkeypatch, data, accepted):
+        import linkrot.downloader as downloader
+
+        class Response(BytesIO):
+            def read(self, size=-1):
+                assert 0 < size <= 3
+                return super().read(size)
+
+        response = Response(data)
+        backend = Mock()
+        monkeypatch.setattr(downloader, "MAX_DOWNLOAD_BYTES", 8)
+        monkeypatch.setattr(downloader, "DOWNLOAD_CHUNK_BYTES", 3)
+        monkeypatch.setattr(linkrot, "urlopen", lambda *args, **kwargs: response)
+        monkeypatch.setattr(linkrot, "PyMuPDFBackend", backend)
+
+        if accepted:
+            pdf = linkrot.linkrot("http://example.com/paper.pdf")
+            assert pdf.stream.getvalue() == data
+            assert backend.call_args[0][0].tell() == 0
+        else:
+            with pytest.raises(linkrot.DownloadError, match="exceeds 8 bytes"):
+                linkrot.linkrot("http://example.com/paper.pdf")
+            backend.assert_not_called()
+        assert response.closed
 
     @patch('sys.argv', ['linkrot', 'test.pdf', '--json'])
     @patch('linkrot.linkrot')

@@ -5,6 +5,8 @@ from collections import defaultdict
 import ssl
 import os
 import re
+import tempfile
+from contextlib import closing
 
 
 from urllib.request import Request, urlopen, HTTPError
@@ -14,6 +16,8 @@ unicode = str
 
 # global variable
 MAX_THREADS_DEFAULT = 7
+MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+DOWNLOAD_CHUNK_BYTES = 64 * 1024
 
 # Used to allow downloading files even if https certificate doesn't match
 if hasattr(ssl, "_create_unverified_context"):
@@ -32,6 +36,23 @@ def sanitize_url(url):
         url = "http://%s" % url
     url = url.encode("ascii", "ignore").decode("utf-8")
     return url
+
+
+def copy_download(response, output):
+    """Copy a response in bounded chunks, rejecting oversized downloads."""
+    total = 0
+    while True:
+        chunk = response.read(
+            min(DOWNLOAD_CHUNK_BYTES, MAX_DOWNLOAD_BYTES - total + 1)
+        )
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_DOWNLOAD_BYTES:
+            raise ValueError(
+                "Download exceeds {} bytes".format(MAX_DOWNLOAD_BYTES)
+            )
+        output.write(chunk)
 
 
 def get_status_code(url):
@@ -116,20 +137,26 @@ def download_urls(
 # Download URL content in Directory
 
     def download_url(url):
+        temp_path = None
         try:
             fn = url.split("/")[-1].split("?")[0]
             fn_download = os.path.join(output_directory, fn)
-            with open(fn_download, "wb") as f:
-                request = Request(sanitize_url(url))
-                request.add_header(
-                    "User-Agent",
-                    "Mozilla/5.0 (compatible; "
-                    "MSIE 9.0; Windows NT 6.1; Trident/5.0)",
-                )
-                response = urlopen(request,timeout=10, context=ssl_unverified_context)
+            request = Request(sanitize_url(url))
+            request.add_header(
+                "User-Agent",
+                "Mozilla/5.0 (compatible; "
+                "MSIE 9.0; Windows NT 6.1; Trident/5.0)",
+            )
+            with closing(urlopen(request, timeout=10)) as response:
                 status_code = response.getcode()
                 if status_code == 200:
-                    f.write(urlopen(request,timeout=10).read())
+                    with tempfile.NamedTemporaryFile(
+                        dir=output_directory, delete=False
+                    ) as f:
+                        temp_path = f.name
+                        copy_download(response, f)
+                    os.replace(temp_path, fn_download)
+                    temp_path = None
                     colorprint(OKGREEN, "Downloaded '%s' to '%s'" %
                                         (url, fn_download))
                 else:
@@ -142,6 +169,9 @@ def download_urls(
             colorprint(FAIL, error_message)
         except Exception as e:
             colorprint(FAIL, "Error downloading '{}' ({})".format(url, str(e)))
+        finally:
+            if temp_path is not None:
+                os.unlink(temp_path)
 
     # Create directory
     if not os.path.exists(output_directory):

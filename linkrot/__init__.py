@@ -40,11 +40,12 @@ import os
 import json
 import shutil
 import logging
+from contextlib import closing
 
 
 from .extractor import extract_urls
 from .backends import PyMuPDFBackend
-from .downloader import download_urls
+from .downloader import copy_download, download_urls
 from .exceptions import FileNotFoundError, DownloadError, PDFInvalidError
 from io import BytesIO
 from urllib.request import Request, urlopen
@@ -97,9 +98,12 @@ class linkrot:
             logger.debug("Reading url '%s'..." % uri)
             self.fn = uri.split("/")[-1]
             try:
-                content = urlopen(Request(uri)).read()
-                self.stream = BytesIO(content)
+                self.stream = BytesIO()
+                with closing(urlopen(Request(uri), timeout=10)) as response:
+                    copy_download(response, self.stream)
+                self.stream.seek(0)
             except Exception as e:
+                self.stream.close()
                 raise DownloadError("Error downloading\
                 '{}' ({})".format(uri, str(e)))
 

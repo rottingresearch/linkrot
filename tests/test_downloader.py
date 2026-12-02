@@ -358,6 +358,64 @@ class TestCheckRefs:
 class TestDownloadUrls:
     """Test URL downloading functionality."""
 
+    @pytest.mark.parametrize("data, accepted", [
+        (b"1234567", True),
+        (b"12345678", True),
+        (b"123456789", False),
+    ])
+    def test_download_size_limit(self, tmp_path, monkeypatch, capsys, data, accepted):
+        from io import BytesIO
+        import linkrot.downloader as downloader
+
+        class Response(BytesIO):
+            def getcode(self):
+                return 200
+
+            def read(self, size=-1):
+                assert 0 < size <= 3
+                return super().read(size)
+
+        response = Response(data)
+        requests = []
+        monkeypatch.setattr(downloader, "MAX_DOWNLOAD_BYTES", 8)
+        monkeypatch.setattr(downloader, "DOWNLOAD_CHUNK_BYTES", 3)
+        monkeypatch.setattr(
+            downloader, "urlopen",
+            lambda *args, **kwargs: requests.append((args, kwargs)) or response,
+        )
+        destination = tmp_path / "file.pdf"
+        destination.write_bytes(b"existing")
+
+        download_urls(["http://example.com/file.pdf"], str(tmp_path))
+
+        assert destination.read_bytes() == (data if accepted else b"existing")
+        assert list(tmp_path.iterdir()) == [destination]
+        assert response.closed
+        assert len(requests) == 1
+        assert ("Downloaded" if accepted else "exceeds 8 bytes") in capsys.readouterr().out
+
+    def test_download_read_error_removes_partial_file(self, tmp_path, monkeypatch, capsys):
+        from io import BytesIO
+        import linkrot.downloader as downloader
+
+        class BrokenResponse(BytesIO):
+            def getcode(self):
+                return 200
+
+            def read(self, size=-1):
+                if self.tell():
+                    raise OSError("connection lost")
+                return super().read(3)
+
+        response = BrokenResponse(b"partial data")
+        monkeypatch.setattr(downloader, "urlopen", lambda *args, **kwargs: response)
+
+        download_urls(["http://example.com/file.pdf"], str(tmp_path))
+
+        assert list(tmp_path.iterdir()) == []
+        assert response.closed
+        assert "connection lost" in capsys.readouterr().out
+
     @patch('os.makedirs')
     @patch('os.path.exists')
     @patch('linkrot.downloader.ThreadPool')
