@@ -20,7 +20,7 @@ def sanitize_url(url):
         return ""
     if not re.match('^http', url, re.IGNORECASE):
         # if url and not url.startswith("http"):
-        url = "http://%s" % url
+        url = "https://%s" % url
     url = url.encode("ascii", "ignore").decode("utf-8")
     return url
 
