@@ -1,6 +1,7 @@
 # Adds links to Wayback Machine from the Internet Archive
 import requests
 from .threadpool import ThreadPool
+from .terminal import escape_controls
 
 
 def archive_links(refs):
@@ -19,9 +20,9 @@ def archive_links(refs):
                 internet_archive_url = "https://web.archive.org%s" % result
                 return internet_archive_url
             else:
-                print(f"archive status code:{r.status_code} for {url}")
+                print(f"archive status code:{r.status_code} for {escape_controls(url)}")
         except Exception as e:
-            print(f"Archive failed for {url}. Error: {str(e)}")
+            print(f"Archive failed for {escape_controls(url)}. Error: {escape_controls(e)}")
 
     try:
         pool = ThreadPool(1)
@@ -29,6 +30,6 @@ def archive_links(refs):
         pool.wait_completion()
 
     except Exception as e:
-        print(e)
+        print(escape_controls(e))
     except KeyboardInterrupt:
         pass

@@ -13,6 +13,7 @@ from typing import Set, Dict, Optional
 from urllib.parse import quote
 
 from linkrot.colorprint import colorprint, OKBLUE, FAIL, WARNING
+from linkrot.terminal import escape_controls
 
 
 class RetractionChecker:
@@ -316,17 +317,17 @@ def _print_retraction_results(results: Dict[str, Dict], summary: Dict):
         colorprint(FAIL, "\n⚠️  RETRACTED PAPERS FOUND:")
         for doi in summary['retracted_dois']:
             info = results[doi]
-            colorprint(FAIL, f"  DOI: {doi}")
+            colorprint(FAIL, f"  DOI: {escape_controls(doi)}")
             if info.get('title'):
-                print(f"    Title: {info['title']}")
+                print(f"    Title: {escape_controls(info['title'])}")
             if info.get('journal'):
-                print(f"    Journal: {info['journal']}")
+                print(f"    Journal: {escape_controls(info['journal'])}")
             if info.get('reason'):
-                print(f"    Reason: {info['reason']}")
+                print(f"    Reason: {escape_controls(info['reason'])}")
             if info.get('retraction_date'):
-                print(f"    Retraction Date: {info['retraction_date']}")
+                print(f"    Retraction Date: {escape_controls(info['retraction_date'])}")
             if info.get('notice_url'):
-                print(f"    Notice: {info['notice_url']}")
+                print(f"    Notice: {escape_controls(info['notice_url'])}")
             print()
 
     # Print errors if any
@@ -334,7 +335,7 @@ def _print_retraction_results(results: Dict[str, Dict], summary: Dict):
         colorprint(WARNING, "\n⚠️  Errors encountered:")
         for doi in summary['error_dois']:
             error = results[doi].get('error', 'Unknown error')
-            print(f"  {doi}: {error}")
+            print(f"  {escape_controls(doi)}: {escape_controls(error)}")
 
 
 if __name__ == "__main__":

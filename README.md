@@ -96,6 +96,10 @@ referenced PDFs.
     -o OUTPUT_FILE,        --output-file OUTPUT_FILE (Output to specified file instead of console)  
     --version             (Show program's version number and exit)  
 
+Console output renders terminal control characters as visible `\xNN` escapes;
+line breaks and tabs are preserved. Output files and Python library results
+retain the original extracted content.
+
 ### PDF Samples
 
 For testing purposes, you can find PDF samples in [shared MEGA](https://mega.nz/folder/uwBxVSzS#lpBtSz49E9dqHtmrQwp0Ig) folder](https://mega.nz/folder/uwBxVSzS#lpBtSz49E9dqHtmrQwp0Ig).
