@@ -134,11 +134,13 @@ def download_urls(
                 status_code = response.getcode()
                 if status_code == 200:
                     f.write(urlopen(request,timeout=10).read())
-                    colorprint(OKGREEN, "Downloaded '%s' to '%s'" %
-                               (escape_controls(url), escape_controls(fn_download)))
+                    colorprint(
+                        OKGREEN, "Downloaded '%s' to '%s'" %
+                        (escape_controls(url), escape_controls(fn_download)))
                 else:
-                    colorprint(FAIL, "Error downloading '%s' (%s)" %
-                               (escape_controls(url), escape_controls(status_code)))
+                    colorprint(
+                        FAIL, "Error downloading '%s' (%s)" %
+                        (escape_controls(url), escape_controls(status_code)))
         except HTTPError as e:
             colorprint(FAIL, "Error downloading '{}' ({})".format(
                 escape_controls(url), escape_controls(e.code)))

@@ -30,6 +30,7 @@ def colorprint(color, s):
         None
 
     '''  # noqa: E501
-    output = "{}{}{}".format(color, escape_controls(s, preserve_layout=True), ENDC)
+    output = "{}{}{}".format(
+        color, escape_controls(s, preserve_layout=True), ENDC)
     print(output)
     return output

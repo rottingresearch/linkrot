@@ -30,7 +30,8 @@ def exit_with_error(code, *objs):
         *objs: Exception encountered
 
     """
-    print("ERROR %s:" % code, *(escape_controls(obj) for obj in objs), file=sys.stderr)
+    print("ERROR %s:" % code, *(escape_controls(obj) for obj in objs),
+          file=sys.stderr)
     exit(code)
 
 
@@ -284,7 +285,8 @@ def main():
         if args.download_pdfs:
             print(
                 "\nDownloading %s pdfs to '%s'..."
-                % (len(pdf.get_references("pdf")), escape_controls(args.download_pdfs))
+                % (len(pdf.get_references("pdf")),
+                   escape_controls(args.download_pdfs))
             )
             pdf.download_pdfs(args.download_pdfs)
             print("All done!")

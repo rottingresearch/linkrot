@@ -325,7 +325,8 @@ def _print_retraction_results(results: Dict[str, Dict], summary: Dict):
             if info.get('reason'):
                 print(f"    Reason: {escape_controls(info['reason'])}")
             if info.get('retraction_date'):
-                print(f"    Retraction Date: {escape_controls(info['retraction_date'])}")
+                print("    Retraction Date: "
+                      f"{escape_controls(info['retraction_date'])}")
             if info.get('notice_url'):
                 print(f"    Notice: {escape_controls(info['notice_url'])}")
             print()

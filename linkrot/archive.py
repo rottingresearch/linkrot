@@ -20,9 +20,11 @@ def archive_links(refs):
                 internet_archive_url = "https://web.archive.org%s" % result
                 return internet_archive_url
             else:
-                print(f"archive status code:{r.status_code} for {escape_controls(url)}")
+                print(f"archive status code:{r.status_code} for "
+                      f"{escape_controls(url)}")
         except Exception as e:
-            print(f"Archive failed for {escape_controls(url)}. Error: {escape_controls(e)}")
+            print(f"Archive failed for {escape_controls(url)}. "
+                  f"Error: {escape_controls(e)}")
 
     try:
         pool = ThreadPool(1)
