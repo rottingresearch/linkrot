@@ -4,7 +4,7 @@
 
 Scans PDFs for links written in plaintext and checks if they are active or returns an error code. It then generates a report of its findings. Extract references (PDF, URL, DOI, arXiv) and metadata from a PDF.
 
-**New in v5.2.2**: Retraction checking! linkrot now automatically checks DOIs against retraction databases to identify potentially retracted papers, helping ensure research integrity.
+**New in v5.2.2**: Retraction checking! linkrot checks Crossref metadata for explicit retraction relationships associated with DOIs.
 
 Check out our sister project, [Rotting Research](https://github.com/marshalmiller/rottingresearch), for a web app implementation of this project.
 
@@ -359,7 +359,7 @@ result = check_dois_for_retractions(dois, verbose=True)
 
 Return type: Dictionary with retraction results and summary
 
-Information Provided: Checks each DOI against retraction databases and provides detailed information about any retracted papers found.
+Information Provided: Checks Crossref metadata for explicit retraction relationships. This is not a comprehensive retraction database and may not identify every retracted paper.
 
 ### RetractionChecker class
 For more advanced usage, you can use the RetractionChecker class directly:
@@ -377,10 +377,7 @@ results = checker.check_multiple_dois({"10.1000/182", "10.1038/nature12373"})
 summary = checker.get_retraction_summary(results)
 ```
 
-The retraction checker uses multiple methods to detect retractions:
-- CrossRef API for retraction notices in metadata
-- Analysis of DOI landing pages for retraction indicators
-- Extensible design for adding more retraction databases
+The retraction checker uses the Crossref API and reports a DOI as retracted only when its metadata contains an explicit `update-to` relation of type `retraction`. It does not infer status from titles, subjects, or DOI landing-page text.
 
 # Usage Analytics
 This project uses SCARF to collect anonymous download statistics for package installations.
