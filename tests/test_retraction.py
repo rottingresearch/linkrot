@@ -23,7 +23,6 @@ class TestRetractionChecker:
         """Test RetractionChecker initialization."""
         checker = RetractionChecker()
         assert checker.api_key is None
-        assert checker.base_url == "http://retractiondatabase.org/api"
         assert isinstance(checker.cache, dict)
         assert checker.min_request_interval == 1.0
 
@@ -49,6 +48,28 @@ class TestRetractionChecker:
         assert result['is_retracted'] is False
         assert result['error'] == 'Empty DOI'
 
+    @patch('requests.Session.get')
+    def test_check_doi_does_not_fetch_landing_page(self, mock_get):
+        """Only Crossref metadata is requested; DOI redirects are not followed."""
+        checker = RetractionChecker()
+        checker.min_request_interval = 0
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            'message': {
+                'title': ['This article has been retracted'],
+                'subject': ['withdrawn']
+            }
+        }
+        mock_get.return_value = mock_response
+
+        result = checker.check_doi('10.1000/test')
+
+        assert result['is_retracted'] is False
+        mock_get.assert_called_once_with(
+            'https://api.crossref.org/works/10.1000%2Ftest', timeout=10
+        )
+
     def test_check_doi_caching(self):
         """Test that DOI checks are cached."""
         checker = RetractionChecker()
@@ -56,9 +77,7 @@ class TestRetractionChecker:
         
         # First call should make actual check
         with patch.object(checker, '_check_via_crossref', return_value=None):
-            with patch.object(checker, '_check_metadata_indicators',
-                              return_value=None):
-                result1 = checker.check_doi(doi)
+            result1 = checker.check_doi(doi)
         
         # Second call should use cache
         result2 = checker.check_doi(doi)
@@ -76,9 +95,13 @@ class TestRetractionChecker:
         mock_response.status_code = 200
         mock_response.json.return_value = {
             'message': {
-                'title': ['Retraction: Some paper title'],
+                'title': ['Some paper title'],
                 'container-title': ['Nature'],
-                'subject': []
+                'subject': [],
+                'update-to': [{
+                    'DOI': '10.1000/retraction-notice',
+                    'type': 'retraction'
+                }]
             }
         }
         mock_get.return_value = mock_response
@@ -87,9 +110,14 @@ class TestRetractionChecker:
         
         assert result is not None
         assert result['is_retracted'] is True
-        assert result['title'] == 'Retraction: Some paper title'
+        assert result['title'] == 'Some paper title'
         assert result['journal'] == 'Nature'
-        assert result['reason'] == 'Detected via CrossRef metadata'
+        assert result['reason'] == (
+            'Crossref metadata links this DOI to a retraction'
+        )
+        assert result['notice_url'] == (
+            'https://doi.org/10.1000%2Fretraction-notice'
+        )
 
     @patch('requests.Session.get')
     def test_check_via_crossref_not_retracted(self, mock_get):
@@ -111,76 +139,56 @@ class TestRetractionChecker:
         result = checker._check_via_crossref("10.1000/test")
         assert result is None
 
-    @pytest.mark.parametrize("failed_source, failure", [
-        ("CrossRef", requests.Timeout("timeout")),
-        ("CrossRef", Mock(status_code=503)),
-        ("CrossRef", Mock(status_code=200,
-                          json=Mock(side_effect=ValueError("invalid JSON")))),
-        ("CrossRef", Mock(status_code=200, json=Mock(return_value={}))),
-        ("DOI metadata", requests.ConnectionError("DNS failure")),
-        ("DOI metadata", Mock(status_code=404)),
+    @pytest.mark.parametrize("failure", [
+        requests.Timeout("timeout"),
+        requests.ConnectionError("DNS failure"),
+        Mock(status_code=503),
+        Mock(status_code=404),
+        Mock(status_code=200,
+             json=Mock(side_effect=ValueError("invalid JSON"))),
+        Mock(status_code=200, json=Mock(return_value={})),
     ])
-    def test_failed_checks_are_not_clean(self, failed_source, failure, capsys):
+    def test_failed_checks_are_not_clean(self, failure, capsys):
         checker = RetractionChecker()
         checker.min_request_interval = 0
-        crossref = Mock(status_code=200, json=Mock(return_value={
-            'message': {'title': ['Normal paper'], 'subject': []}
-        }))
-        metadata = Mock(status_code=200, text="Normal paper")
-        responses = [crossref, metadata]
-        responses[0 if failed_source == "CrossRef" else 1] = failure
-
-        with patch.object(checker.session, 'get', side_effect=responses):
+        with patch.object(checker.session, 'get', side_effect=[failure]):
             result = checker.check_doi("10.1000/test")
 
         summary = checker.get_retraction_summary({"10.1000/test": result})
         assert result['is_retracted'] is False
-        assert failed_source in result['error']
+        assert "CrossRef" in result['error']
         assert summary['clean_count'] == 0
         assert summary['error_count'] == 1
         assert "10.1000/test" not in checker.cache
         _print_retraction_results({"10.1000/test": result}, summary)
         assert "Clean papers: 0" in capsys.readouterr().out
 
-    def test_failure_does_not_hide_retraction_or_prevent_retry(self):
+    def test_failure_does_not_prevent_retry(self):
         checker = RetractionChecker()
         checker.min_request_interval = 0
         crossref = Mock(status_code=200, json=Mock(return_value={
-            'message': {'title': ['Normal paper']}
+            'message': {'update-to': [{'type': 'retraction'}]}
         }))
-        metadata = Mock(status_code=200, text="This article has been retracted")
         with patch.object(checker.session, 'get', side_effect=[
-                requests.Timeout("timeout"), metadata, crossref, metadata]):
+                requests.Timeout("timeout"), crossref]):
             first = checker.check_doi("10.1000/test")
             second = checker.check_doi("10.1000/test")
 
-        assert first['is_retracted'] is True
+        assert first['is_retracted'] is False
         assert "CrossRef" in first['error']
         summary = checker.get_retraction_summary({"10.1000/test": first})
-        assert summary['retracted_count'] == 1
+        assert summary['retracted_count'] == 0
         assert summary['error_count'] == 1
         assert summary['clean_count'] == 0
         assert second['is_retracted'] is True
         assert second['error'] is None
-
-    def test_multiple_failures_are_reported(self):
-        checker = RetractionChecker()
-        checker.min_request_interval = 0
-        with patch.object(checker.session, 'get', side_effect=[
-                requests.Timeout("timeout"),
-                requests.ConnectionError("connection failed")]):
-            result = checker.check_doi("10.1000/test")
-        assert "CrossRef" in result['error']
-        assert "DOI metadata" in result['error']
 
     def test_successful_checks_are_clean(self):
         checker = RetractionChecker()
         crossref = Mock(status_code=200, json=Mock(return_value={
             'message': {'title': [], 'subject': []}
         }))
-        metadata = Mock(status_code=200, text="Normal paper")
-        with patch.object(checker.session, 'get',
-                          side_effect=[crossref, metadata]):
+        with patch.object(checker.session, 'get', return_value=crossref):
             result = checker.check_doi("10.1000/test")
         assert result['error'] is None
         assert checker.get_retraction_summary(
@@ -198,35 +206,23 @@ class TestRetractionChecker:
             checker._check_via_crossref("10.1000/test")
 
     @patch('requests.Session.get')
-    def test_check_metadata_indicators_retracted(self, mock_get):
-        """Test metadata check finding retraction notice."""
+    def test_check_via_crossref_ignores_text_without_relation(self, mock_get):
+        """Text describing retraction is not a structured retraction signal."""
         checker = RetractionChecker()
-        
-        # Mock DOI.org response with retraction notice
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.text = "This article has been retracted due to errors"
-        mock_get.return_value = mock_response
-        
-        result = checker._check_metadata_indicators("10.1000/test")
-        
-        assert result is not None
-        assert result['is_retracted'] is True
-        assert 'this article has been retracted' in result['reason']
 
-    @patch('requests.Session.get')
-    def test_check_metadata_indicators_clean(self, mock_get):
-        """Test metadata check for clean paper."""
-        checker = RetractionChecker()
-        
-        # Mock DOI.org response without retraction indicators
         mock_response = Mock()
         mock_response.status_code = 200
-        mock_response.text = "This is a normal research article abstract"
+        mock_response.json.return_value = {
+            'message': {
+                'title': ['Retraction: This legitimate article is not retracted'],
+                'container-title': ['Nature'],
+                'subject': ['withdrawn']
+            }
+        }
         mock_get.return_value = mock_response
-        
-        result = checker._check_metadata_indicators("10.1000/test")
-        
+
+        result = checker._check_via_crossref("10.1000/test")
+
         assert result is None
 
     def test_check_multiple_dois(self):
