@@ -45,7 +45,7 @@ dev = [
     "mypy==2.3.1",
     "pylint==4.0.9",
     "pytest==9.2.0",
-    "build==1.5.0",
+    "build==1.6.1",
     "mega.py==1.0.8",
 ]
 test = [
